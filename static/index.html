@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Text Studio — Editor de Textos PDF</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Barra superior -->
+    <header class="topbar">
+      <div class="topbar-group brand-group">
+        <div class="brand-logo" aria-hidden="true">PDF</div>
+        <div class="brand-text">
+          <h1>PDF Text Studio</h1>
+          <span id="fileNameBadge" class="file-badge">Sin archivo cargado</span>
+        </div>
+      </div>
+
+      <div class="topbar-group controls-group" id="editorToolbar" hidden>
+        <label class="inline-field" title="Nivel de agrupación al detectar textos">
+          <span>Detección:</span>
+          <select id="granularitySelect">
+            <option value="line" selected>Por líneas</option>
+            <option value="block">Por párrafos</option>
+            <option value="span">Por fragmentos</option>
+          </select>
+        </label>
+
+        <div class="divider"></div>
+
+        <div class="pager">
+          <button id="prevPageBtn" class="icon-btn" title="Página anterior">‹</button>
+          <span id="pageIndicator" class="page-indicator">1 / 1</span>
+          <button id="nextPageBtn" class="icon-btn" title="Página siguiente">›</button>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="zoom-controls">
+          <button id="zoomOutBtn" class="icon-btn" title="Alejar">−</button>
+          <span id="zoomLabel" class="zoom-label">100%</span>
+          <button id="zoomInBtn" class="icon-btn" title="Acercar">+</button>
+          <button id="zoomFitBtn" class="btn btn-ghost btn-sm" title="Ajustar a pantalla">Ajustar</button>
+        </div>
+
+        <div class="divider"></div>
+
+        <button id="addTextBtn" class="btn btn-secondary btn-sm" title="Añadir un nuevo cuadro de texto en la página actual">
+          + Añadir texto
+        </button>
+
+        <button id="toggleBoxesBtn" class="btn btn-ghost btn-sm active" title="Mostrar u ocultar los recuadros de texto detectados">
+          Recuadros
+        </button>
+
+        <button id="realPreviewBtn" class="btn btn-ghost btn-sm" title="Generar vista previa renderizada directamente por el motor PDF">
+          Vista previa PDF
+        </button>
+
+        <div class="divider"></div>
+
+        <button id="undoBtn" class="icon-btn" title="Deshacer (Ctrl+Z)" disabled>↶</button>
+        <button id="redoBtn" class="icon-btn" title="Rehacer (Ctrl+Y)" disabled>↷</button>
+      </div>
+
+      <div class="topbar-group actions-group">
+        <input type="file" id="fileInput" accept=".pdf,application/pdf" hidden />
+        <button id="openFileBtn" class="btn btn-secondary">Abrir PDF</button>
+
+        <div class="export-menu" id="exportGroup" hidden>
+          <button id="exportPdfBtn" class="btn btn-primary">Exportar PDF</button>
+          <button id="exportTxtBtn" class="btn btn-ghost btn-sm" title="Descargar todos los textos en formato TXT">TXT</button>
+          <button id="exportJsonBtn" class="btn btn-ghost btn-sm" title="Descargar estructura y textos en JSON">JSON</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Área principal -->
+    <main class="workspace">
+      <!-- Pantalla de bienvenida / arrastrar y soltar -->
+      <section id="emptyState" class="empty-state">
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Seleccionar o arrastrar un archivo PDF">
+          <div class="dropzone-icon">📄</div>
+          <h2>Arrastra aquí tu archivo PDF</h2>
+          <p>Identificaremos automáticamente todos los textos del documento para que puedas editarlos visualmente y exportar el PDF final.</p>
+          <button id="dropzoneBtn" class="btn btn-primary btn-lg" type="button">Seleccionar archivo PDF</button>
+          <ul class="feature-pills">
+            <li>Detección precisa por líneas, párrafos o fragmentos</li>
+            <li>Edición visual directa sobre la página</li>
+            <li>Buscar y reemplazar en todo el documento</li>
+            <li>Exportación a PDF, TXT y JSON</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- Editor activo -->
+      <section id="editorLayout" class="editor-layout" hidden>
+        <!-- Lienzo del documento -->
+        <div class="canvas-area" id="canvasArea">
+          <div id="previewBanner" class="preview-banner" hidden>
+            <span>Mostrando <strong>vista previa real</strong> generada por el motor PDF.</span>
+            <button id="exitPreviewBtn" class="btn btn-secondary btn-sm">Volver al modo edición</button>
+          </div>
+
+          <div id="noTextBanner" class="warning-banner" hidden>
+            Esta página no contiene texto seleccionable (puede tratarse de una imagen escaneada). Aun así puedes añadir textos nuevos con <strong>+ Añadir texto</strong>.
+          </div>
+
+          <div class="page-stage-wrapper">
+            <div id="pageStage" class="page-stage">
+              <img id="pageImage" class="page-image" alt="Página PDF" draggable="false" />
+              <div id="overlayLayer" class="overlay-layer"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel lateral derecho -->
+        <aside class="sidebar">
+          <div class="sidebar-stats">
+            <span id="statDetected">0 textos</span>
+            <span id="statModified" class="stat-modified">0 cambios</span>
+          </div>
+
+          <nav class="sidebar-tabs" role="tablist">
+            <button class="tab-btn active" data-tab="inspector" role="tab">Editor</button>
+            <button class="tab-btn" data-tab="list" role="tab">Textos</button>
+            <button class="tab-btn" data-tab="search" role="tab">Buscar</button>
+          </nav>
+
+          <!-- Pestaña 1: Inspector de elemento -->
+          <div id="tab-inspector" class="tab-panel active">
+            <div id="inspectorEmpty" class="inspector-empty">
+              <p>Haz clic sobre cualquier texto del documento (o en la pestaña <strong>Textos</strong>) para editarlo.</p>
+              <p class="hint">Consejo: haz doble clic en un recuadro sobre la página para editar rápidamente, o arrastra cuadros nuevos para moverlos.</p>
+            </div>
+
+            <div id="inspectorForm" class="inspector-form" hidden>
+              <div class="inspector-header">
+                <span id="selectedIdBadge" class="id-badge">p0_i0</span>
+                <span id="selectedStatusBadge" class="status-badge">Original</span>
+              </div>
+
+              <label class="field">
+                <span>Contenido del texto</span>
+                <textarea id="editTextInput" rows="4" placeholder="Escribe el nuevo texto..."></textarea>
+              </label>
+
+              <div class="field-grid-2">
+                <label class="field">
+                  <span>Tipografía</span>
+                  <select id="editFontFamily">
+                    <option value="sans">Sans-serif (Arial)</option>
+                    <option value="serif">Serif (Times)</option>
+                    <option value="mono">Monoespaciada (Courier)</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Tamaño (pt)</span>
+                  <input id="editFontSize" type="number" min="4" max="144" step="0.5" />
+                </label>
+              </div>
+
+              <div class="field-row">
+                <div class="style-toggles">
+                  <button id="toggleBoldBtn" type="button" class="toggle-btn" title="Negrita"><strong>N</strong></button>
+                  <button id="toggleItalicBtn" type="button" class="toggle-btn" title="Cursiva"><em>K</em></button>
+                </div>
+
+                <label class="color-field" title="Color del texto">
+                  <span>Color</span>
+                  <input id="editColor" type="color" value="#000000" />
+                </label>
+
+                <label class="field compact-field">
+                  <span>Alineación</span>
+                  <select id="editAlign">
+                    <option value="left">Izquierda</option>
+                    <option value="center">Centro</option>
+                    <option value="right">Derecha</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="field-grid-2">
+                <label class="field">
+                  <span>Borrado de fondo</span>
+                  <select id="editBgMode">
+                    <option value="transparent">Transparente (ideal)</option>
+                    <option value="solid">Relleno sólido</option>
+                  </select>
+                </label>
+
+                <label class="field" id="bgColorWrapper">
+                  <span>Color de fondo</span>
+                  <div class="color-input-row">
+                    <input id="editBgColor" type="color" value="#ffffff" />
+                    <span id="bgColorHex" class="mono-sm">#ffffff</span>
+                  </div>
+                </label>
+              </div>
+
+              <details class="advanced-section">
+                <summary>Posición y dimensiones (pt)</summary>
+                <div class="field-grid-3">
+                  <label class="field">
+                    <span>X</span>
+                    <input id="editPosX" type="number" step="1" />
+                  </label>
+                  <label class="field">
+                    <span>Y</span>
+                    <input id="editPosY" type="number" step="1" />
+                  </label>
+                  <label class="field">
+                    <span>Ancho</span>
+                    <input id="editWidth" type="number" min="10" step="1" />
+                  </label>
+                </div>
+              </details>
+
+              <div class="inspector-actions">
+                <button id="restoreItemBtn" type="button" class="btn btn-secondary btn-sm">Restaurar original</button>
+                <button id="deleteItemBtn" type="button" class="btn btn-danger btn-sm">Eliminar texto</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pestaña 2: Lista de todos los textos -->
+          <div id="tab-list" class="tab-panel">
+            <div class="list-toolbar">
+              <input id="listFilterInput" type="search" placeholder="Filtrar textos..." />
+              <label class="checkbox-inline">
+                <input id="listAllPagesCheck" type="checkbox" />
+                <span>Todas las páginas</span>
+              </label>
+            </div>
+            <div id="textListContainer" class="text-list"></div>
+          </div>
+
+          <!-- Pestaña 3: Buscar y reemplazar -->
+          <div id="tab-search" class="tab-panel">
+            <div class="search-panel">
+              <label class="field">
+                <span>Buscar texto</span>
+                <input id="findInput" type="text" placeholder="Ej. 2025, Nombre, Borrador..." />
+              </label>
+
+              <label class="field">
+                <span>Reemplazar por</span>
+                <input id="replaceInput" type="text" placeholder="Nuevo texto..." />
+              </label>
+
+              <label class="checkbox-inline">
+                <input id="matchCaseCheck" type="checkbox" />
+                <span>Distinguir mayúsculas y minúsculas</span>
+              </label>
+
+              <label class="checkbox-inline">
+                <input id="replaceAllPagesCheck" type="checkbox" checked />
+                <span>Aplicar en todas las páginas</span>
+              </label>
+
+              <div class="search-actions">
+                <button id="replaceAllBtn" type="button" class="btn btn-primary">Reemplazar coincidencias</button>
+              </div>
+
+              <div id="searchStatus" class="search-status"></div>
+            </div>
+          </div>
+        </aside>
+      </section>
+    </main>
+
+    <!-- Notificación flotante -->
+    <div id="toast" class="toast" hidden></div>
+
+    <!-- Indicador de carga global -->
+    <div id="loadingOverlay" class="loading-overlay" hidden>
+      <div class="spinner"></div>
+      <span id="loadingText">Procesando PDF...</span>
+    </div>
+  </div>
+
+  <script src="./vendor/pdf.min.js"></script>
+  <script src="./vendor/pdf-lib.min.js"></script>
+  <script src="./pdf-client-engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
